@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <!-- 關鍵：禁止縮放，確保 App 般的觸控體驗 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>A Gift For You</title>
+    <style>
+        :root {
+            --primary: #00f3ff;   /* 主色調：您可以改成朋友喜歡的顏色，例如粉色 #ff0055 */
+            --secondary: #bd00ff;
+            --bg: #050505;
+            --panel-bg: rgba(10, 15, 20, 0.65);
+            --border: rgba(255, 255, 255, 0.15);
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden; /* 防止滾動 */
+            background-color: var(--bg);
+            font-family: 'Rajdhani', 'Segoe UI', sans-serif;
+            color: white;
+            user-select: none; /* 防止長按選中文字 */
+            -webkit-user-select: none;
+            touch-action: none; /* 阻止瀏覽器預設觸控行為 */
+        }
+
+        /* 引入科技感字體 */
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&display=swap');
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            outline: none; /* 移除點擊時的藍框 */
+        }
+
+        #input-video { display: none; }
+
+        /* --- UI 層 (RWD 核心) --- */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; /* 讓點擊穿透到 3D 場景 */
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+            transition: opacity 0.3s;
+        }
+
+        /* 頂部欄 */
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: auto; /* 恢復按鈕點擊 */
+            width: 100%;
+        }
+
+        .status-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            padding: 8px 16px;
+            border-radius: 20px; /* 圓潤一點，更有禮物感 */
+            border-left: 3px solid var(--primary);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            background: #333;
+            border-radius: 50%;
+            box-shadow: 0 0 5px currentColor;
+        }
+        .status-indicator.active { background: #00ff88; color: #00ff88; }
+        .status-indicator.loading { background: #ffcc00; color: #ffcc00; animation: pulse 1s infinite; }
+        .status-indicator.error { background: #ff0055; color: #ff0055; }
+
+        .title-group {
+            text-align: right;
+            opacity: 0.9;
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.5);
+        }
+
+        /* 底部控制區 (RWD 重點) */
+        .bottom-deck {
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            gap: 15px;
+            pointer-events: auto;
+            margin-bottom: 20px;
+            flex-wrap: wrap; /* 允許換行 */
+        }
+
+        .control-card {
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        .card-header {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: rgba(255,255,255,0.5);
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            padding-bottom: 5px;
+            margin-bottom: 2px;
+        }
+
+        /* 形狀按鈕網格 */
+        .shape-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 6px;
+        }
+
+        .shape-btn {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: rgba(255,255,255,0.9);
+            border-radius: 8px;
+            padding: 10px 0; /* 加大點擊區域 */
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 20px;
+        }
+
+        .shape-btn:active { transform: scale(0.95); }
+        .shape-btn.active {
+            background: var(--primary);
+            color: #000;
+            border-color: var(--primary);
+            box-shadow: 0 0 15px var(--primary);
+        }
+
+        /* 滑桿與輸入框 */
+        .input-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 4px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px; /* 加大觸控點 */
+            height: 18px;
+            background: var(--primary);
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid #fff;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 44px; /* 加大 */
+            height: 30px;
+            background: none;
+            cursor: pointer;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type="color"]::-webkit-color-swatch { 
+            border: 1px solid rgba(255,255,255,0.5); 
+            border-radius: 6px;
+        }
+
+        /* 全螢幕按鈕 */
+        .icon-btn {
+            background: none;
+            border: 1px solid rgba(255,255,255,0.3);
+            color: white;
+            border-radius: 50%;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        /* --- 媒體查詢 (RWD) --- */
+        
+        /* 平板與手機 (寬度小於 900px) */
+        @media (max-width: 900px) {
+            .bottom-deck {
+                align-items: center; /* 居中 */
+                width: 100%;
+                margin-bottom: 10px;
+                gap: 10px;
+            }
+
+            .control-card {
+                width: 95%; /* 佔滿寬度 */
+                max-width: 450px; /* 但不超過 450px */
+            }
+
+            /* 隱藏數據面板的詳細條，只保留數字，節省空間 */
+            .control-card[style*="width: 150px"] {
+                display: none; /* 手機上隱藏數據面板，保持簡潔 */
+            }
+
+            .title-group h1 { font-size: 18px; }
+            .title-group div { font-size: 9px; }
+        }
+
+        /* 超小螢幕 (手機豎屏) */
+        @media (max-width: 400px) {
+            .shape-btn { padding: 8px 0; font-size: 18px; }
+            .status-panel { font-size: 10px; padding: 6px 10px; }
+        }
+
+        @keyframes pulse { 0% { opacity: 0.5; } 100% { opacity: 1; } }
+    </style>
+
+    <!-- Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <video id="input-video" playsinline></video>
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <!-- 頂部資訊 -->
+        <div class="top-bar">
+            <div class="status-panel">
+                <div id="status-dot" class="status-indicator loading"></div>
+                <span id="status-text">SYSTEM INIT...</span>
+            </div>
+            
+            <div class="title-group">
+                <!-- CUSTOM_TITLE: 在這裡修改你想對朋友說的話 -->
+                <h1 style="margin:0; letter-spacing: 2px;">QUANTUM FIELD</h1>
+                <div style="font-size: 10px; color: var(--primary);">INTERACTIVE GIFT</div>
+            </div>
+        </div>
+
+        <!-- 底部控制 -->
+        <div class="bottom-deck">
+            
+            <!-- 數據面板 (手機上會隱藏) -->
+            <div class="control-card" style="width: 150px;">
+                <div class="card-header">VISUALIZER</div>
+                <div style="display:flex; justify-content:space-between; font-family:monospace; font-size:12px; color:var(--primary);">
+                    <span>OPENNESS</span>
+                    <span id="val-openness" style="font-weight:bold;">0%</span>
+                </div>
+                <div style="width: 100%; height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; margin-top:5px; overflow: hidden;">
+                    <div id="bar-openness" style="width: 0%; height: 100%; background: var(--primary); transition: width 0.1s;"></div>
+                </div>
+            </div>
+
+            <!-- 主要控制卡片 -->
+            <div class="control-card" style="min-width: 280px;">
+                <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                    <span>CONTROLS</span>
+                    <button id="fullscreen-btn" class="icon-btn" style="width:24px; height:24px; font-size:12px;" title="Full Screen">⛶</button>
+                </div>
+                
+                <div class="input-row">
+                    <label style="font-size: 11px; opacity:0.7;">MODEL</label>
+                    <div class="shape-grid" style="flex:1;">
+                        <div class="shape-btn active" data-shape="heart">❤️</div>
+                        <div class="shape-btn" data-shape="flower">🌸</div>
+                        <div class="shape-btn" data-shape="saturn">🪐</div>
+                        <div class="shape-btn" data-shape="buddha">🧘</div>
+                        <div class="shape-btn" data-shape="fireworks">🎆</div>
+                    </div>
+                </div>
+
+                <div class="input-row">
+                    <label style="font-size: 11px; opacity:0.7;">STYLE</label>
+                    <input type="color" id="color-picker" value="#00f3ff">
+                    <input type="range" id="density-slider" min="0.5" max="2.0" step="0.1" value="1.0" style="flex:1;">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Shaders (維持不變) -->
+    <script id="vertexShader" type="x-shader/x-vertex">
+        uniform float uTime;
+        uniform float uOpenness;
+        uniform float uSize;
+        attribute vec3 aTargetPos;
+        attribute vec3 aRandomPos;
+        attribute float aSize;
+        attribute float aRandomOffset;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+            float t = uOpenness;
+            float tSmooth = t * t * (3.0 - 2.0 * t);
+            vec3 pos = mix(aTargetPos, aRandomPos, tSmooth);
+            float noiseFreq = 0.5;
+            float noiseAmp = 0.05 + (t * 0.8); 
+            pos.x += sin(uTime * noiseFreq + pos.y * 0.5 + aRandomOffset) * noiseAmp;
+            pos.y += cos(uTime * 0.3 + pos.z * 0.5 + aRandomOffset) * noiseAmp;
+            pos.z += sin(uTime * 0.4 + pos.x * 0.5) * noiseAmp;
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+            float shapeScale = 1.0 - (1.0 - t) * 0.3; 
+            gl_PointSize = (uSize * aSize * 40.0 * shapeScale) * (1.0 / -mvPosition.z);
+            vAlpha = 1.0 - (t * 0.1); 
+        }
+    </script>
+    <script id="fragmentShader" type="x-shader/x-fragment">
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+            vec2 xy = gl_PointCoord.xy - vec2(0.5);
+            float ll = length(xy);
+            if (ll > 0.5) discard;
+            float glow = 1.0 - (ll * 2.0);
+            glow = pow(glow, 2.0); 
+            gl_FragColor = vec4(uColor, vAlpha * glow);
+        }
+    </script>
+
+    <script>
+        // --- 1. Scene Setup ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050505);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.z = 25;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // 性能優化
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // --- OrbitControls (RWD 觸控優化) ---
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true; 
+        controls.dampingFactor = 0.05;
+        controls.autoRotate = true; 
+        controls.autoRotateSpeed = 1.0; 
+        controls.enablePan = false; // 手機上禁止平移，避免畫面跑掉
+        controls.minDistance = 10;
+        controls.maxDistance = 50;
+        // 解決觸控衝突：讓 OrbitControls 忽略 UI 層的點擊
+        // 但因為 UI 層設為 pointer-events: none，所以這裡不需要額外設置
+
+        // --- 2. Particles & Geometry ---
+        const particleCount = 30000;
+        const geometry = new THREE.BufferGeometry();
+        const posArray = new Float32Array(particleCount * 3);
+        const targetPosArray = new Float32Array(particleCount * 3);
+        const randomPosArray = new Float32Array(particleCount * 3);
+        const sizeArray = new Float32Array(particleCount);
+        const offsetArray = new Float32Array(particleCount);
+        
+        const getRandomSpherePoint = (r) => {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            const rad = r * Math.cbrt(Math.random());
+            return [rad * Math.sin(phi) * Math.cos(theta), rad * Math.sin(phi) * Math.sin(theta), rad * Math.cos(phi)];
+        };
+
+        for(let i=0; i<particleCount; i++) {
+            const r = 15 + Math.random() * 10;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            randomPosArray[i*3] = r * Math.sin(phi) * Math.cos(theta);
+            randomPosArray[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+            randomPosArray[i*3+2] = r * Math.cos(phi);
+            sizeArray[i] = Math.random() * 1.5 + 0.5;
+            offsetArray[i] = Math.random() * 100;
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        geometry.setAttribute('aTargetPos', new THREE.BufferAttribute(targetPosArray, 3));
+        geometry.setAttribute('aRandomPos', new THREE.BufferAttribute(randomPosArray, 3));
+        geometry.setAttribute('aSize', new THREE.BufferAttribute(sizeArray, 1));
+        geometry.setAttribute('aRandomOffset', new THREE.BufferAttribute(offsetArray, 1));
+
+        const material = new THREE.ShaderMaterial({
+            vertexShader: document.getElementById('vertexShader').textContent,
+            fragmentShader: document.getElementById('fragmentShader').textContent,
+            uniforms: {
+                uTime: { value: 0 },
+                uOpenness: { value: 0 },
+                uSize: { value: 0.8 },
+                uColor: { value: new THREE.Color('#00f3ff') }
+            },
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        function generateShape(shapeName) {
+            const positions = geometry.attributes.aTargetPos.array;
+            for(let i=0; i<particleCount; i++) {
+                let tx=0, ty=0, tz=0;
+                const i3 = i*3;
+                switch(shapeName) {
+                    case 'heart':
+                        let t = Math.random() * Math.PI * 2, u = Math.random(), s = 0.35;
+                        let xBase = 16 * Math.pow(Math.sin(t), 3);
+                        let yBase = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                        let zThick = (Math.random() - 0.5) * 4 * (1.0 - Math.abs(yBase)/18.0);
+                        let fill = Math.sqrt(u);
+                        tx = xBase * s * fill; ty = (yBase * s * fill) + 2.0; tz = zThick * fill;
+                        break;
+                    case 'flower':
+                        let fu = Math.random(), fv = Math.random(), fp = 2 * Math.PI * fu, fq = Math.PI * fv;
+                        let rMod = 1.0 + 0.5 * Math.sin(5.0 * fp) * Math.sin(fq);
+                        let fr = 4.0 * rMod * Math.sqrt(Math.random());
+                        tx = fr * Math.sin(fq) * Math.cos(fp); tz = fr * Math.sin(fq) * Math.sin(fp); ty = fr * Math.cos(fq) * 0.3;
+                        break;
+                    case 'saturn':
+                        if (Math.random() > 0.4) { const [rx, ry, rz] = getRandomSpherePoint(3.0); tx=rx; ty=ry; tz=rz; }
+                        else {
+                            const ang = Math.random() * Math.PI * 2, dist = 4.0 + Math.random() * 4.0;
+                            tx = Math.cos(ang) * dist; tz = Math.sin(ang) * dist; ty = (Math.random()-0.5) * 0.2;
+                            const tilt = 0.4;
+                            let yt = ty * Math.cos(tilt) - tz * Math.sin(tilt);
+                            let zt = ty * Math.sin(tilt) + tz * Math.cos(tilt);
+                            ty=yt; tz=zt;
+                        }
+                        break;
+                    case 'buddha':
+                        const section = Math.random();
+                        if(section < 0.2) { const [rx,ry,rz] = getRandomSpherePoint(1.2); tx=rx; ty=ry+3.5; tz=rz; }
+                        else if (section < 0.6) { const [rx,ry,rz] = getRandomSpherePoint(2.0); tx=rx*1.2; ty=ry+1.0; tz=rz*0.8; }
+                        else { const [rx,ry,rz] = getRandomSpherePoint(2.5); tx=rx*1.5; ty=ry-2.0; tz=rz*1.2; }
+                        break;
+                    case 'fireworks':
+                        const [fx, fy, fz] = getRandomSpherePoint(Math.random() * 8.0); tx=fx; ty=fy; tz=fz;
+                        if(Math.random() > 0.5) { tx *= 1.5; ty *= 1.5; tz *= 1.5; }
+                        break;
+                }
+                positions[i3] = tx; positions[i3+1] = ty; positions[i3+2] = tz;
+            }
+            geometry.attributes.aTargetPos.needsUpdate = true;
+        }
+
+        generateShape('heart');
+
+        // --- Animation ---
+        const clock = new THREE.Clock();
+        let targetOpenness = 0; 
+        let currentOpenness = 0;
+        let isHandActive = false;
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsedTime = clock.getElapsedTime();
+            controls.update();
+
+            material.uniforms.uTime.value = elapsedTime;
+            let target = targetOpenness;
+            if (!isHandActive) target = (Math.sin(elapsedTime * 0.8) + 1) * 0.15;
+            
+            currentOpenness += (target - currentOpenness) * 0.1;
+            material.uniforms.uOpenness.value = currentOpenness;
+            
+            // 更新 UI (如果有顯示的話)
+            const percent = Math.round(currentOpenness * 100);
+            const valEl = document.getElementById('val-openness');
+            if(valEl) valEl.innerText = `${percent}%`;
+            const barEl = document.getElementById('bar-openness');
+            if(barEl) barEl.style.width = `${percent}%`;
+            
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // --- MediaPipe ---
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        
+        function onResults(results) {
+            statusDot.className = 'status-indicator active';
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                isHandActive = true;
+                statusText.innerText = "HAND DETECTED";
+                let opennessFactor = 0;
+                if (results.multiHandLandmarks.length === 2) {
+                    const h1 = results.multiHandLandmarks[0][0], h2 = results.multiHandLandmarks[1][0];
+                    const dist = Math.sqrt(Math.pow(h1.x - h2.x, 2) + Math.pow(h1.y - h2.y, 2));
+                    opennessFactor = (dist - 0.15) * 2.5;
+                } else {
+                    const lm = results.multiHandLandmarks[0], w = lm[0];
+                    let avg = 0;
+                    [8,12,16,20].forEach(i => { avg += Math.sqrt(Math.pow(lm[i].x - w.x, 2) + Math.pow(lm[i].y - w.y, 2)); });
+                    opennessFactor = (avg/4 - 0.25) * 4.0;
+                }
+                targetOpenness = Math.max(0, Math.min(1, opennessFactor));
+            } else {
+                isHandActive = false;
+                statusText.innerText = "AUTO PILOT";
+            }
+        }
+
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        hands.onResults(onResults);
+
+        const videoElement = document.getElementById('input-video');
+        const cameraUtils = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: 320, height: 240
+        });
+        cameraUtils.start().catch(e => {
+            statusDot.className = 'status-indicator error';
+            statusText.innerText = "CAM ERROR";
+        });
+
+        // --- UI Events ---
+        document.querySelectorAll('.shape-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                // 停止自動旋轉，讓用戶好好看形狀
+                controls.autoRotate = false;
+                setTimeout(() => { controls.autoRotate = true; }, 5000); // 5秒後恢復
+                
+                document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                e.currentTarget.classList.add('active');
+                generateShape(e.currentTarget.getAttribute('data-shape'));
+            });
+        });
+
+        document.getElementById('color-picker').addEventListener('input', (e) => material.uniforms.uColor.value.set(e.target.value));
+        document.getElementById('density-slider').addEventListener('input', (e) => material.uniforms.uSize.value = parseFloat(e.target.value));
+        
+        // 全螢幕按鈕邏輯
+        document.getElementById('fullscreen-btn').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => console.log(err));
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
